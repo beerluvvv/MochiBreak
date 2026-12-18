@@ -10,6 +10,7 @@ pub enum TrayEvent {
 #[cfg(windows)]
 mod win_impl {
     use super::TrayEvent;
+    use crate::i18n::{self, Language};
     use crate::mascot::generate_window_icon;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -194,6 +195,7 @@ mod win_impl {
     struct TrayShared {
         tooltip: Mutex<String>,
         balloon: Mutex<Option<(String, String)>>,
+        language: Mutex<Language>,
     }
 
     struct WindowState {
@@ -218,17 +220,18 @@ mod win_impl {
         Shell_NotifyIconW(NIM_ADD, &nid);
     }
 
-    unsafe fn show_context_menu(hwnd: HWND) {
+    unsafe fn show_context_menu(hwnd: HWND, lang: Language) {
         let hmenu = CreatePopupMenu();
         if hmenu.is_null() {
             return;
         }
 
-        let open_txt = to_wide_null("Открыть MochiBreak");
-        let pause_txt = to_wide_null("Старт / Пауза таймера");
-        let break_txt = to_wide_null("Перерыв 5 мин сейчас");
-        let mute_txt = to_wide_null("Включить / выключить звук");
-        let quit_txt = to_wide_null("Выход");
+        let s = i18n::t(lang);
+        let open_txt = to_wide_null(s.tray_open);
+        let pause_txt = to_wide_null(s.tray_toggle_pause);
+        let break_txt = to_wide_null(s.tray_break_now);
+        let mute_txt = to_wide_null(s.tray_toggle_mute);
+        let quit_txt = to_wide_null(s.tray_quit);
 
         AppendMenuW(hmenu, MF_STRING, MENU_SHOW, open_txt.as_ptr());
         SetMenuDefaultItem(hmenu, MENU_SHOW as u32, 0);
@@ -289,7 +292,13 @@ mod win_impl {
                         state.repaint_ctx.request_repaint();
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
-                        show_context_menu(hwnd);
+                        let lang = state
+                            .shared
+                            .language
+                            .lock()
+                            .map(|g| *g)
+                            .unwrap_or_default();
+                        show_context_menu(hwnd, lang);
                     }
                     _ => {}
                 }
@@ -377,12 +386,14 @@ mod win_impl {
             repaint_ctx: egui::Context,
             main_hwnd: usize,
             hidden_in_tray: Arc<AtomicBool>,
+            language: Language,
         ) -> Self {
             let (tx, rx) = mpsc::channel::<TrayEvent>();
             let hwnd_holder = Arc::new(Mutex::new(0usize));
             let shared = Arc::new(TrayShared {
-                tooltip: Mutex::new("MochiBreak — Напоминания о разминке".to_string()),
+                tooltip: Mutex::new(i18n::t(language).tray_default_tip.to_string()),
                 balloon: Mutex::new(None),
+                language: Mutex::new(language),
             });
 
             let hwnd_bg = Arc::clone(&hwnd_holder);
@@ -494,6 +505,12 @@ mod win_impl {
             out
         }
 
+        pub fn set_language(&self, lang: Language) {
+            if let Ok(mut g) = self.shared.language.lock() {
+                *g = lang;
+            }
+        }
+
         pub fn set_tooltip(&mut self, tip: String) {
             if tip == self.last_tip {
                 return;
@@ -559,10 +576,12 @@ mod win_impl {
             _repaint_ctx: egui::Context,
             _main_hwnd: usize,
             _hidden_in_tray: std::sync::Arc<std::sync::atomic::AtomicBool>,
+            _language: crate::i18n::Language,
         ) -> Self {
             let (_tx, rx) = mpsc::channel();
             Self { rx }
         }
+        pub fn set_language(&self, _lang: crate::i18n::Language) {}
         pub fn drain_events(&self) -> Vec<TrayEvent> {
             let mut out = Vec::new();
             while let Ok(ev) = self.rx.try_recv() {

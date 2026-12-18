@@ -1,4 +1,5 @@
 use crate::config::ThemeId;
+use crate::i18n::Language;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PopupAction {
@@ -18,6 +19,7 @@ pub struct PopupPayload {
     pub snooze_minutes: u32,
     pub allow_snooze: bool,
     pub theme: ThemeId,
+    pub language: Language,
 }
 
 #[cfg(windows)]
@@ -192,18 +194,19 @@ mod win_impl {
         let margin_x = 16;
         let avail_w = POPUP_W - margin_x * 2;
 
+        let s = crate::i18n::t(payload.language);
         let mut row: Vec<(PopupAction, String, bool)> = Vec::new();
         if payload.break_minutes > 0 {
             row.push((
                 PopupAction::StartBreak,
-                format!("Перерыв {} мин", payload.break_minutes),
+                crate::i18n::fmt_break_mins(payload.language, payload.break_minutes),
                 true,
             ));
         } else {
             let lbl = if payload.allow_snooze {
-                "Готово".to_string()
+                s.popup_done.to_string()
             } else {
-                "Понятно!".to_string()
+                s.popup_got_it.to_string()
             };
             row.push((PopupAction::Done, lbl, true));
         }
@@ -211,12 +214,12 @@ mod win_impl {
         if payload.allow_snooze {
             row.push((
                 PopupAction::Snooze,
-                format!("+{} мин", payload.snooze_minutes),
+                crate::i18n::fmt_popup_snooze(payload.language, payload.snooze_minutes),
                 false,
             ));
         }
 
-        row.push((PopupAction::OpenApp, "Открыть".to_string(), false));
+        row.push((PopupAction::OpenApp, s.popup_open.to_string(), false));
 
         let count = row.len() as i32;
         let gap = if count >= 3 { 10 } else { 12 };

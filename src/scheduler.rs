@@ -1,4 +1,5 @@
 use crate::config::{AppConfig, CustomReminder, MascotStyle, ReminderSchedule, RoutineStep, SoundChoice};
+use crate::i18n::{self, Language};
 use chrono::{Local, Timelike};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -196,13 +197,14 @@ impl Scheduler {
         self.custom_states.get(id).map(|rt| rt.remaining_secs)
     }
 
-    pub fn toggle_pause(&mut self) {
+    pub fn toggle_pause(&mut self, lang: Language) {
         self.is_running = !self.is_running;
         self.last_tick = Instant::now();
+        let s = i18n::t(lang);
         if self.is_running {
-            self.set_toast("Таймер запущен");
+            self.set_toast(s.toast_timer_started);
         } else {
-            self.set_toast("Таймер на паузе");
+            self.set_toast(s.toast_timer_paused);
         }
     }
 
@@ -220,7 +222,7 @@ impl Scheduler {
             }
         }
         self.last_tick = Instant::now();
-        self.set_toast("Текущий таймер сброшен");
+        self.set_toast(i18n::t(config.language).toast_timer_reset);
     }
 
     pub fn advance_to_next_step(&mut self, config: &AppConfig) {
@@ -250,7 +252,7 @@ impl Scheduler {
                 self.total_secs = secs;
                 self.remaining_secs = secs;
                 self.last_tick = Instant::now();
-                self.set_toast(format!("Этап: {}", step.title));
+                self.set_toast(i18n::fmt_toast_step(config.language, &step.title));
             }
         }
     }
@@ -270,9 +272,10 @@ impl Scheduler {
     }
 
     pub fn trigger_test_alert(&mut self, config: &AppConfig) -> SchedulerEvent {
+        let s = i18n::t(config.language);
         self.active_alerts.push_front(ActiveAlert {
-            title: "Тестовое напоминание!".to_string(),
-            description: "Вот так Моти будет звать тебя размяться или сделать уютный перерыв.".to_string(),
+            title: s.test_alert_title.to_string(),
+            description: s.test_alert_desc.to_string(),
             style: MascotStyle::Stretch,
             break_minutes: 0,
             sound: Some(config.sound.clone()),
@@ -287,6 +290,7 @@ impl Scheduler {
     }
 
     pub fn trigger_custom_now(&mut self, rem: &CustomReminder, config: &AppConfig) -> SchedulerEvent {
+        let s = i18n::t(config.language);
         let sound = rem
             .sound_override
             .clone()
@@ -294,7 +298,7 @@ impl Scheduler {
         self.active_alerts.push_back(ActiveAlert {
             title: rem.title.clone(),
             description: if rem.note.trim().is_empty() {
-                "Время выполнить твоё напоминание!".to_string()
+                s.custom_fallback_desc.to_string()
             } else {
                 rem.note.clone()
             },
@@ -314,6 +318,8 @@ impl Scheduler {
     }
 
     pub fn complete_front_alert(&mut self, config: &mut AppConfig, start_break_if_available: bool) {
+        let lang = config.language;
+        let s = i18n::t(lang);
         if let Some(alert) = self.active_alerts.pop_front() {
             config.stats.ensure_today();
             match alert.source {
@@ -326,7 +332,7 @@ impl Scheduler {
                             alert.style,
                             true,
                         );
-                        self.set_toast(format!("Перерыв {} мин начался!", alert.break_minutes));
+                        self.set_toast(i18n::fmt_toast_break_started(lang, alert.break_minutes));
                     } else {
                         if alert.break_minutes > 0 {
                             config.stats.breaks_done += 1;
@@ -336,7 +342,7 @@ impl Scheduler {
                         config.save();
                         self.advance_to_next_step(config);
                         self.is_running = true;
-                        self.set_toast("Отлично! Продолжаем цикл");
+                        self.set_toast(s.toast_great_continue);
                     }
                 }
                 AlertSource::CustomReminder { .. } => {
@@ -351,20 +357,21 @@ impl Scheduler {
                     } else {
                         config.stats.custom_done += 1;
                         config.save();
-                        self.set_toast("Напоминание выполнено!");
+                        self.set_toast(s.toast_reminder_done);
                     }
                 }
                 AlertSource::BreakFinished => {
-                    self.set_toast("С возвращением к делам!");
+                    self.set_toast(s.toast_welcome_back);
                 }
                 AlertSource::Test => {
-                    self.set_toast("Проверка уведомления прошла отлично!");
+                    self.set_toast(s.toast_test_ok);
                 }
             }
         }
     }
 
     pub fn snooze_front_alert(&mut self, config: &AppConfig) {
+        let lang = config.language;
         let mins = config.snooze_minutes.max(1);
         if let Some(alert) = self.active_alerts.pop_front() {
             match alert.source {
@@ -374,19 +381,19 @@ impl Scheduler {
                     self.remaining_secs = self.total_secs;
                     self.is_running = true;
                     self.last_tick = Instant::now();
-                    self.set_toast(format!("Отложено на {} мин", mins));
+                    self.set_toast(i18n::fmt_toast_snoozed(lang, mins));
                 }
                 AlertSource::CustomReminder { .. } => {
                     let wake_at = Instant::now() + Duration::from_secs((mins as u64) * 60);
                     self.snoozed_custom.push((wake_at, alert));
-                    self.set_toast(format!("Напоминание отложено на {} мин", mins));
+                    self.set_toast(i18n::fmt_toast_rem_snoozed(lang, mins));
                 }
                 AlertSource::BreakFinished | AlertSource::Test => {}
             }
         } else if matches!(self.phase, CyclePhase::Working) {
             self.remaining_secs += (mins as f64) * 60.0;
             self.total_secs = self.total_secs.max(self.remaining_secs);
-            self.set_toast(format!("Добавлено +{} мин к таймеру", mins));
+            self.set_toast(i18n::fmt_toast_added_mins(lang, mins));
         }
     }
 
@@ -433,9 +440,10 @@ impl Scheduler {
                                     step.style,
                                     true,
                                 );
-                                self.set_toast(format!(
-                                    "Начался перерыв ({} мин): {}",
-                                    step.break_minutes, step.title
+                                self.set_toast(i18n::fmt_toast_auto_break(
+                                    config.language,
+                                    step.break_minutes,
+                                    &step.title,
                                 ));
                             } else {
                                 self.remaining_secs = 0.0;
@@ -476,12 +484,10 @@ impl Scheduler {
                             self.remaining_secs = step_secs;
                         }
                         self.is_running = true;
+                        let lang = config.language;
                         self.active_alerts.push_back(ActiveAlert {
-                            title: "Перерыв завершён!".to_string(),
-                            description: format!(
-                                "«{}» позади — можно спокойно возвращаться к делам.",
-                                title
-                            ),
+                            title: i18n::t(lang).break_finished_title.to_string(),
+                            description: i18n::fmt_break_finished_desc(lang, &title),
                             style: MascotStyle::Star,
                             break_minutes: 0,
                             sound: Some(config.sound.clone()),
@@ -555,7 +561,7 @@ impl Scheduler {
                 self.active_alerts.push_back(ActiveAlert {
                     title: rem.title.clone(),
                     description: if rem.note.trim().is_empty() {
-                        "Время для твоего напоминания!".to_string()
+                        i18n::t(config.language).custom_fallback_desc.to_string()
                     } else {
                         rem.note.clone()
                     },

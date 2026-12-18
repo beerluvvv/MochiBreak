@@ -4,6 +4,7 @@ mod app;
 mod audio;
 mod config;
 mod hotkeys;
+mod i18n;
 mod mascot;
 mod popup;
 mod scheduler;
@@ -48,10 +49,11 @@ fn setup_cyrillic_fonts(ctx: &egui::Context) {
 
 fn main() -> eframe::Result<()> {
     let icon = Arc::new(generate_window_icon());
+    let initial_lang = config::AppConfig::load().language;
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("MochiBreak — Напоминания о разминке")
+            .with_title(i18n::t(initial_lang).window_title)
             .with_inner_size([840.0, 680.0])
             .with_min_inner_size([680.0, 560.0])
             .with_icon(icon),

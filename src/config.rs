@@ -1,3 +1,4 @@
+use crate::i18n::{self, Language};
 use chrono::Local;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
@@ -26,25 +27,37 @@ impl ThemeId {
         ThemeId::MidnightMocha,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            ThemeId::SakuraMilk => "Клубничный моти",
-            ThemeId::MatchaCream => "Матча-латте",
-            ThemeId::PeachSorbet => "Персиковое облако",
-            ThemeId::SkyMint => "Небесная мята",
-            ThemeId::LavenderNight => "Лавандовый сон (тёмная)",
-            ThemeId::MidnightMocha => "Полночный котик (тёмная)",
+    pub fn label(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, ThemeId::SakuraMilk) => "Клубничный моти",
+            (Language::Ru, ThemeId::MatchaCream) => "Матча-латте",
+            (Language::Ru, ThemeId::PeachSorbet) => "Персиковое облако",
+            (Language::Ru, ThemeId::SkyMint) => "Небесная мята",
+            (Language::Ru, ThemeId::LavenderNight) => "Лавандовый сон (тёмная)",
+            (Language::Ru, ThemeId::MidnightMocha) => "Полночный котик (тёмная)",
+            (Language::En, ThemeId::SakuraMilk) => "Strawberry Mochi",
+            (Language::En, ThemeId::MatchaCream) => "Matcha Latte",
+            (Language::En, ThemeId::PeachSorbet) => "Peach Cloud",
+            (Language::En, ThemeId::SkyMint) => "Sky Mint",
+            (Language::En, ThemeId::LavenderNight) => "Lavender Night (dark)",
+            (Language::En, ThemeId::MidnightMocha) => "Midnight Mocha (dark)",
         }
     }
 
-    pub fn short_label(self) -> &'static str {
-        match self {
-            ThemeId::SakuraMilk => "Клубника",
-            ThemeId::MatchaCream => "Матча",
-            ThemeId::PeachSorbet => "Персик",
-            ThemeId::SkyMint => "Мята",
-            ThemeId::LavenderNight => "Лаванда",
-            ThemeId::MidnightMocha => "Мокко",
+    pub fn short_label(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, ThemeId::SakuraMilk) => "Клубника",
+            (Language::Ru, ThemeId::MatchaCream) => "Матча",
+            (Language::Ru, ThemeId::PeachSorbet) => "Персик",
+            (Language::Ru, ThemeId::SkyMint) => "Мята",
+            (Language::Ru, ThemeId::LavenderNight) => "Лаванда",
+            (Language::Ru, ThemeId::MidnightMocha) => "Мокко",
+            (Language::En, ThemeId::SakuraMilk) => "Sakura",
+            (Language::En, ThemeId::MatchaCream) => "Matcha",
+            (Language::En, ThemeId::PeachSorbet) => "Peach",
+            (Language::En, ThemeId::SkyMint) => "Mint",
+            (Language::En, ThemeId::LavenderNight) => "Lavender",
+            (Language::En, ThemeId::MidnightMocha) => "Mocha",
         }
     }
 
@@ -69,17 +82,20 @@ pub enum BuiltInSound {
 impl BuiltInSound {
     pub const ALL: [BuiltInSound; 2] = [BuiltInSound::DefaultChime, BuiltInSound::SunHop];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            BuiltInSound::DefaultChime => "Основной звук уведомления",
-            BuiltInSound::SunHop => "SunHop",
+    pub fn label(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, BuiltInSound::DefaultChime) => "Основной звук уведомления",
+            (Language::En, BuiltInSound::DefaultChime) => "Default notification chime",
+            (_, BuiltInSound::SunHop) => "SunHop",
         }
     }
 
-    pub fn description(self) -> &'static str {
-        match self {
-            BuiltInSound::DefaultChime => "Встроенный приятный сигнал уведомления",
-            BuiltInSound::SunHop => "Встроенный лёгкий игровой сигнал",
+    pub fn description(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, BuiltInSound::DefaultChime) => "Встроенный приятный сигнал уведомления",
+            (Language::Ru, BuiltInSound::SunHop) => "Встроенный лёгкий игровой сигнал",
+            (Language::En, BuiltInSound::DefaultChime) => "Built-in gentle notification chime",
+            (Language::En, BuiltInSound::SunHop) => "Built-in upbeat playful chime",
         }
     }
 }
@@ -122,13 +138,18 @@ impl MascotStyle {
         MascotStyle::Star,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            MascotStyle::Stretch => "Разминка",
-            MascotStyle::TeaBreak => "Перерыв с чаем",
-            MascotStyle::Water => "Водичка",
-            MascotStyle::Eyes => "Отдых глазам",
-            MascotStyle::Star => "Особая задача",
+    pub fn label(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, MascotStyle::Stretch) => "Разминка",
+            (Language::Ru, MascotStyle::TeaBreak) => "Перерыв с чаем",
+            (Language::Ru, MascotStyle::Water) => "Водичка",
+            (Language::Ru, MascotStyle::Eyes) => "Отдых глазам",
+            (Language::Ru, MascotStyle::Star) => "Особая задача",
+            (Language::En, MascotStyle::Stretch) => "Stretch",
+            (Language::En, MascotStyle::TeaBreak) => "Tea break",
+            (Language::En, MascotStyle::Water) => "Water",
+            (Language::En, MascotStyle::Eyes) => "Eye rest",
+            (Language::En, MascotStyle::Star) => "Special task",
         }
     }
 }
@@ -145,12 +166,13 @@ pub struct RoutineStep {
 }
 
 impl RoutineStep {
-    pub fn default_cycle() -> Vec<RoutineStep> {
+    pub fn default_cycle(lang: Language) -> Vec<RoutineStep> {
+        let s = i18n::t(lang);
         vec![
             RoutineStep {
                 id: "default-stretch".to_string(),
-                title: "Встать и размяться".to_string(),
-                description: "Встань из-за стола, потянись вверх, разомни шею, плечи и спину — сделай пару шагов по комнате.".to_string(),
+                title: s.default_stretch_title.to_string(),
+                description: s.default_stretch_desc.to_string(),
                 work_minutes: 30,
                 break_minutes: 0,
                 enabled: true,
@@ -158,8 +180,8 @@ impl RoutineStep {
             },
             RoutineStep {
                 id: "default-break".to_string(),
-                title: "Размяться и переключить внимание".to_string(),
-                description: "Пора сделать 5-минутный перерыв: разомнись, посмотри в окно вдаль, выпей воды или завари чай и дай голове отдохнуть!".to_string(),
+                title: s.default_break_title.to_string(),
+                description: s.default_break_desc.to_string(),
                 work_minutes: 30,
                 break_minutes: 5,
                 enabled: true,
@@ -177,16 +199,25 @@ pub enum ReminderSchedule {
 }
 
 impl ReminderSchedule {
-    pub fn summary(&self) -> String {
-        match self {
-            ReminderSchedule::Interval { every_minutes } => {
+    pub fn summary(&self, lang: Language) -> String {
+        match (lang, self) {
+            (Language::Ru, ReminderSchedule::Interval { every_minutes }) => {
                 format!("Каждые {} мин", every_minutes)
             }
-            ReminderSchedule::DailyTime { hour, minute } => {
+            (Language::Ru, ReminderSchedule::DailyTime { hour, minute }) => {
                 format!("Ежедневно в {:02}:{:02}", hour, minute)
             }
-            ReminderSchedule::OneShot { in_minutes } => {
+            (Language::Ru, ReminderSchedule::OneShot { in_minutes }) => {
                 format!("Разово через {} мин", in_minutes)
+            }
+            (Language::En, ReminderSchedule::Interval { every_minutes }) => {
+                format!("Every {} min", every_minutes)
+            }
+            (Language::En, ReminderSchedule::DailyTime { hour, minute }) => {
+                format!("Daily at {:02}:{:02}", hour, minute)
+            }
+            (Language::En, ReminderSchedule::OneShot { in_minutes }) => {
+                format!("Once in {} min", in_minutes)
             }
         }
     }
@@ -205,12 +236,13 @@ pub struct CustomReminder {
 }
 
 impl CustomReminder {
-    pub fn default_examples() -> Vec<CustomReminder> {
+    pub fn default_examples(lang: Language) -> Vec<CustomReminder> {
+        let s = i18n::t(lang);
         vec![
             CustomReminder {
                 id: Uuid::new_v4().to_string(),
-                title: "Выпить стакан воды".to_string(),
-                note: "Сделай несколько глотков чистой воды — организм скажет спасибо!".to_string(),
+                title: s.default_water_title.to_string(),
+                note: s.default_water_note.to_string(),
                 schedule: ReminderSchedule::Interval { every_minutes: 45 },
                 break_minutes: 0,
                 enabled: false,
@@ -219,8 +251,8 @@ impl CustomReminder {
             },
             CustomReminder {
                 id: Uuid::new_v4().to_string(),
-                title: "Гимнастика для глаз (20-20-20)".to_string(),
-                note: "Посмотри на объект вдали минимум 20 секунд и мягко поморгай.".to_string(),
+                title: s.default_eyes_title.to_string(),
+                note: s.default_eyes_note.to_string(),
                 schedule: ReminderSchedule::Interval { every_minutes: 20 },
                 break_minutes: 0,
                 enabled: false,
@@ -253,15 +285,22 @@ impl HotkeyAction {
         HotkeyAction::ToggleWindow,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            HotkeyAction::TogglePause => "Старт / Пауза таймера",
-            HotkeyAction::ResetTimer => "Сбросить текущий таймер",
-            HotkeyAction::SkipPhase => "Следующий этап цикла",
-            HotkeyAction::Snooze => "Отложить напоминание (+5 мин)",
-            HotkeyAction::StartBreakNow => "Начать перерыв прямо сейчас",
-            HotkeyAction::ToggleMute => "Включить / выключить звук",
-            HotkeyAction::ToggleWindow => "Показать / свернуть окно",
+    pub fn label(self, lang: Language) -> &'static str {
+        match (lang, self) {
+            (Language::Ru, HotkeyAction::TogglePause) => "Старт / Пауза таймера",
+            (Language::Ru, HotkeyAction::ResetTimer) => "Сбросить текущий таймер",
+            (Language::Ru, HotkeyAction::SkipPhase) => "Следующий этап цикла",
+            (Language::Ru, HotkeyAction::Snooze) => "Отложить напоминание (+5 мин)",
+            (Language::Ru, HotkeyAction::StartBreakNow) => "Начать перерыв прямо сейчас",
+            (Language::Ru, HotkeyAction::ToggleMute) => "Включить / выключить звук",
+            (Language::Ru, HotkeyAction::ToggleWindow) => "Показать / свернуть окно",
+            (Language::En, HotkeyAction::TogglePause) => "Start / Pause timer",
+            (Language::En, HotkeyAction::ResetTimer) => "Reset current timer",
+            (Language::En, HotkeyAction::SkipPhase) => "Next cycle step",
+            (Language::En, HotkeyAction::Snooze) => "Snooze reminder (+5 min)",
+            (Language::En, HotkeyAction::StartBreakNow) => "Start break right now",
+            (Language::En, HotkeyAction::ToggleMute) => "Mute / Unmute sound",
+            (Language::En, HotkeyAction::ToggleWindow) => "Show / Hide window",
         }
     }
 
@@ -671,6 +710,7 @@ pub fn today_str() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
+    pub language: Language,
     pub theme: ThemeId,
     pub sound: SoundChoice,
     pub volume: f32,
@@ -689,14 +729,16 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> Self {
+        let language = Language::detect_system();
         Self {
+            language,
             theme: ThemeId::LavenderNight,
             sound: SoundChoice::BuiltIn(BuiltInSound::DefaultChime),
             volume: 0.72,
             muted: false,
             custom_sounds: Vec::new(),
-            routine_steps: RoutineStep::default_cycle(),
-            custom_reminders: CustomReminder::default_examples(),
+            routine_steps: RoutineStep::default_cycle(language),
+            custom_reminders: CustomReminder::default_examples(language),
             hotkeys: HotkeyConfig::default(),
             snooze_minutes: 5,
             auto_start_break: false,
@@ -730,7 +772,7 @@ impl AppConfig {
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
                 if cfg.routine_steps.is_empty() {
-                    cfg.routine_steps = RoutineStep::default_cycle();
+                    cfg.routine_steps = RoutineStep::default_cycle(cfg.language);
                 }
                 cfg.stats.ensure_today();
                 // Ensure all HotkeyAction keys exist
@@ -745,6 +787,45 @@ impl AppConfig {
             }
         }
         Self::default()
+    }
+
+    /// Switches UI language and translates untouched default cycle steps & example reminders.
+    pub fn switch_language(&mut self, new_lang: Language) {
+        let old_lang = self.language;
+        if old_lang == new_lang {
+            return;
+        }
+        let old_s = i18n::t(old_lang);
+        let new_s = i18n::t(new_lang);
+
+        for step in &mut self.routine_steps {
+            if step.title == old_s.default_stretch_title {
+                step.title = new_s.default_stretch_title.to_string();
+            } else if step.title == old_s.default_break_title {
+                step.title = new_s.default_break_title.to_string();
+            }
+            if step.description == old_s.default_stretch_desc {
+                step.description = new_s.default_stretch_desc.to_string();
+            } else if step.description == old_s.default_break_desc {
+                step.description = new_s.default_break_desc.to_string();
+            }
+        }
+
+        for rem in &mut self.custom_reminders {
+            if rem.title == old_s.default_water_title {
+                rem.title = new_s.default_water_title.to_string();
+            } else if rem.title == old_s.default_eyes_title {
+                rem.title = new_s.default_eyes_title.to_string();
+            }
+            if rem.note == old_s.default_water_note {
+                rem.note = new_s.default_water_note.to_string();
+            } else if rem.note == old_s.default_eyes_note {
+                rem.note = new_s.default_eyes_note.to_string();
+            }
+        }
+
+        self.language = new_lang;
+        self.save();
     }
 
     pub fn save(&self) {

@@ -6,6 +6,7 @@ use crate::config::{
 use crate::hotkeys::{
     capture_shortcut_from_input, poll_in_app_hotkeys, BindingStatus, CaptureResult, HotkeyManager,
 };
+use crate::i18n::{self, Language};
 use crate::mascot::{paint_mochi_mascot, paint_timer_ring, MascotPose};
 use crate::popup::{CornerPopup, PopupAction, PopupPayload};
 use crate::scheduler::{format_mm_ss, AlertSource, CyclePhase, Scheduler};
@@ -148,7 +149,12 @@ impl MochiBreakState {
             cc.egui_ctx.clone(),
             Arc::clone(&hidden_flag),
         );
-        let tray = TrayController::new(cc.egui_ctx.clone(), main_hwnd, Arc::clone(&hidden_flag));
+        let tray = TrayController::new(
+            cc.egui_ctx.clone(),
+            main_hwnd,
+            Arc::clone(&hidden_flag),
+            config.language,
+        );
         let popup = CornerPopup::new(cc.egui_ctx.clone(), Arc::clone(&hidden_flag));
 
         Self {
@@ -172,6 +178,14 @@ impl MochiBreakState {
         }
     }
 
+    fn apply_language(&mut self, lang: Language, ctx: &egui::Context) {
+        self.config.switch_language(lang);
+        self.tray.set_language(lang);
+        ctx.send_viewport_cmd(ViewportCommand::Title(
+            i18n::t(lang).window_title.to_string(),
+        ));
+    }
+
     /// Requests hiding to tray on the very next frame after draining any pending
     /// `eframe` repaint timer so `winit` cleanly enters `ControlFlow::Wait` (~0% CPU).
     fn hide_to_tray(&mut self, ctx: &egui::Context) {
@@ -191,10 +205,8 @@ impl MochiBreakState {
         }
         if !self.shown_tray_hint {
             self.shown_tray_hint = true;
-            self.tray.show_balloon(
-                "MochiBreak работает в трее",
-                "Таймер продолжает идти! Нажми на котика в трее, чтобы вернуть окно, или ПКМ -> Выход.",
-            );
+            let s = i18n::t(self.config.language);
+            self.tray.show_balloon(s.tray_balloon_title, s.tray_balloon_body);
         }
     }
 
@@ -230,17 +242,19 @@ impl MochiBreakState {
         let Some(alert) = self.scheduler.active_alerts.front() else {
             return;
         };
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         let badge = match alert.source {
             AlertSource::RoutineStep { .. } => {
                 if alert.break_minutes > 0 {
-                    format!("Перерыв {} мин", alert.break_minutes)
+                    i18n::fmt_break_mins(lang, alert.break_minutes)
                 } else {
-                    "Пора размяться!".to_string()
+                    s.alert_badge_stretch.to_string()
                 }
             }
-            AlertSource::CustomReminder { .. } => "Твоё напоминание".to_string(),
-            AlertSource::BreakFinished => "Перерыв окончен".to_string(),
-            AlertSource::Test => "Тестовое уведомление".to_string(),
+            AlertSource::CustomReminder { .. } => s.alert_badge_custom.to_string(),
+            AlertSource::BreakFinished => s.alert_badge_break_done.to_string(),
+            AlertSource::Test => s.alert_badge_test.to_string(),
         };
         let allow_snooze = !matches!(alert.source, AlertSource::BreakFinished | AlertSource::Test);
         self.popup.show(PopupPayload {
@@ -251,6 +265,7 @@ impl MochiBreakState {
             snooze_minutes: self.config.snooze_minutes,
             allow_snooze,
             theme: self.config.theme,
+            language: lang,
         });
     }
 
@@ -283,15 +298,17 @@ impl MochiBreakState {
     }
 
     fn handle_tray_events(&mut self, ctx: &egui::Context) -> bool {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         for ev in self.tray.drain_events() {
             match ev {
                 TrayEvent::ShowWindow => self.show_from_tray(ctx),
-                TrayEvent::TogglePause => self.scheduler.toggle_pause(),
+                TrayEvent::TogglePause => self.scheduler.toggle_pause(lang),
                 TrayEvent::StartBreakNow => {
                     self.scheduler.start_break_now(
                         5,
-                        "Быстрый перерыв".to_string(),
-                        "Разомнись, сделай глубокий вдох и отдохни 5 минут!".to_string(),
+                        s.quick_break_title.to_string(),
+                        s.quick_break_desc.to_string(),
                         MascotStyle::TeaBreak,
                         false,
                     );
@@ -338,31 +355,33 @@ impl MochiBreakState {
     }
 
     fn update_tray_tooltip(&mut self) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         let time_str = format_mm_ss(self.scheduler.remaining_secs);
         let tip = if !self.scheduler.is_running {
-            format!("MochiBreak — Пауза ({})", time_str)
+            i18n::fmt_tray_paused(lang, &time_str)
         } else {
             match &self.scheduler.phase {
                 CyclePhase::Working => {
                     let step_title = self
                         .scheduler
                         .current_step(&self.config)
-                        .map(|s| s.title.as_str())
-                        .unwrap_or("Разминка");
+                        .map(|st| st.title.as_str())
+                        .unwrap_or(s.tray_tip_fallback_step);
                     format!("MochiBreak — {} · {}", time_str, step_title)
                 }
-                CyclePhase::OnBreak { .. } => {
-                    format!("MochiBreak — Перерыв ({})", time_str)
-                }
+                CyclePhase::OnBreak { .. } => i18n::fmt_tray_break(lang, &time_str),
             }
         };
         self.tray.set_tooltip(tip);
     }
 
     fn execute_hotkey_action(&mut self, action: HotkeyAction, ctx: &egui::Context) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         match action {
             HotkeyAction::TogglePause => {
-                self.scheduler.toggle_pause();
+                self.scheduler.toggle_pause(lang);
             }
             HotkeyAction::ResetTimer => {
                 self.scheduler.reset_current(&self.config);
@@ -372,7 +391,7 @@ impl MochiBreakState {
                     self.scheduler.complete_front_alert(&mut self.config, false);
                 } else {
                     self.scheduler.advance_to_next_step(&self.config);
-                    self.scheduler.set_toast("Переключено на следующий этап");
+                    self.scheduler.set_toast(s.toast_next_step);
                 }
             }
             HotkeyAction::Snooze => {
@@ -381,20 +400,20 @@ impl MochiBreakState {
             HotkeyAction::StartBreakNow => {
                 self.scheduler.start_break_now(
                     5,
-                    "Быстрый перерыв".to_string(),
-                    "Разомнись, сделай глубокий вдох и отдохни 5 минут!".to_string(),
+                    s.quick_break_title.to_string(),
+                    s.quick_break_desc.to_string(),
                     MascotStyle::TeaBreak,
                     false,
                 );
-                self.scheduler.set_toast("Запущен перерыв на 5 минут!");
+                self.scheduler.set_toast(s.toast_quick_break_started);
             }
             HotkeyAction::ToggleMute => {
                 self.config.muted = !self.config.muted;
                 self.config.save();
                 self.scheduler.set_toast(if self.config.muted {
-                    "Звук уведомлений выключен"
+                    s.toast_sound_muted
                 } else {
-                    "Звук уведомлений включён"
+                    s.toast_sound_unmuted
                 });
             }
             HotkeyAction::ToggleWindow => {
@@ -512,7 +531,9 @@ impl MochiBreakState {
         min: u32,
         max: u32,
         palette: &ThemePalette,
+        lang: Language,
     ) -> bool {
+        let unit = i18n::t(lang).unit_min;
         let mut changed = false;
         let id = ui.make_persistent_id(id_salt);
         let mut draft = ui
@@ -538,7 +559,7 @@ impl MochiBreakState {
                 egui::TextEdit::singleline(&mut draft)
                     .desired_width(48.0)
                     .horizontal_align(Align::Center)
-                    .hint_text("мин"),
+                    .hint_text(unit),
             );
 
             if resp.changed() {
@@ -577,7 +598,7 @@ impl MochiBreakState {
                 ui.data_mut(|d| d.insert_temp(id, draft.clone()));
             }
 
-            ui.label(RichText::new("мин").size(12.5).color(palette.text_muted));
+            ui.label(RichText::new(unit).size(12.5).color(palette.text_muted));
         });
 
         changed
@@ -734,6 +755,8 @@ impl MochiBreakState {
     }
 
     fn render_header(&mut self, ui: &mut egui::Ui, palette: &ThemePalette, ctx: &egui::Context) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         ui.horizontal(|ui| {
             // Mini cute mascot avatar
             let (avatar_rect, _) = ui.allocate_exact_size(Vec2::new(42.0, 42.0), egui::Sense::hover());
@@ -753,22 +776,36 @@ impl MochiBreakState {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 Self::render_glitch_title(ui, "MochiBreak", palette, ctx.input(|i| i.time));
                 ui.label(
-                    RichText::new("Уютные напоминания о разминке и перерывах")
+                    RichText::new(s.subtitle)
                         .size(12.0)
                         .color(palette.text_muted),
                 );
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Quick language switcher pill (RU / EN)
+                if Self::small_pill_button(
+                    ui,
+                    lang.short_code(),
+                    palette.surface_alt,
+                    palette.text,
+                    palette.border,
+                )
+                .on_hover_text(s.header_lang_hover)
+                .clicked()
+                {
+                    self.apply_language(lang.next(), ctx);
+                }
+
                 // Quick theme switcher pill
                 if Self::small_pill_button(
                     ui,
-                    &format!("Тема: {}", self.config.theme.short_label()),
+                    &format!("{}: {}", s.header_theme_prefix, self.config.theme.short_label(lang)),
                     palette.accent_soft,
                     palette.text,
                     palette.border,
                 )
-                .on_hover_text("Нажми, чтобы переключить тему")
+                .on_hover_text(s.header_theme_hover)
                 .clicked()
                 {
                     self.config.theme = self.config.theme.next();
@@ -778,9 +815,9 @@ impl MochiBreakState {
 
                 // Quick mute toggle
                 let mute_label = if self.config.muted {
-                    "Звук: Выкл"
+                    s.sound_off
                 } else {
-                    "Звук: Вкл"
+                    s.sound_on
                 };
                 if Self::small_pill_button(
                     ui,
@@ -807,9 +844,10 @@ impl MochiBreakState {
                     .inner_margin(Margin::symmetric(10, 5))
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new(format!(
-                                "Сегодня: {} разм. · {} перер.",
-                                self.config.stats.stretches_done, self.config.stats.breaks_done
+                            RichText::new(i18n::fmt_today_stats(
+                                lang,
+                                self.config.stats.stretches_done,
+                                self.config.stats.breaks_done,
                             ))
                             .size(12.0)
                             .color(palette.text_muted),
@@ -843,20 +881,20 @@ impl MochiBreakState {
             .show(ui, |ui| {
                 ui.columns(4, |cols| {
                     let tabs = [
-                        (ActiveTab::Timer, "Таймер".to_string()),
+                        (ActiveTab::Timer, s.tab_timer.to_string()),
                         (
                             ActiveTab::Cycle,
-                            format!("Цикл ({})", enabled_steps_count),
+                            format!("{} ({})", s.tab_cycle, enabled_steps_count),
                         ),
                         (
                             ActiveTab::Reminders,
                             if active_custom_count > 0 {
-                                format!("Напоминания ({})", active_custom_count)
+                                format!("{} ({})", s.tab_reminders, active_custom_count)
                             } else {
-                                "Напоминания".to_string()
+                                s.tab_reminders.to_string()
                             },
                         ),
-                        (ActiveTab::Settings, "Настройки".to_string()),
+                        (ActiveTab::Settings, s.tab_settings.to_string()),
                     ];
 
                     for (idx, (tab_id, label)) in tabs.into_iter().enumerate() {
@@ -907,6 +945,8 @@ impl MochiBreakState {
     }
 
     fn render_timer_tab(&mut self, ui: &mut egui::Ui, palette: &ThemePalette, ctx: &egui::Context) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         let time_sec = ctx.input(|i| i.time);
         let is_break = matches!(self.scheduler.phase, CyclePhase::OnBreak { .. });
 
@@ -915,18 +955,18 @@ impl MochiBreakState {
                 if let Some(step) = self.scheduler.current_step(&self.config) {
                     let badge = if self.scheduler.is_running {
                         if step.break_minutes > 0 {
-                            format!("До перерыва ({} мин)", step.break_minutes)
+                            i18n::fmt_until_break(lang, step.break_minutes)
                         } else {
-                            "До разминки".to_string()
+                            s.badge_until_stretch.to_string()
                         }
                     } else {
-                        "Таймер на паузе".to_string()
+                        s.badge_paused.to_string()
                     };
                     (badge, step.title.clone(), step.description.clone())
                 } else {
                     (
-                        "Нет активных этапов".to_string(),
-                        "Включи этап во вкладке «Цикл»".to_string(),
+                        s.badge_no_steps.to_string(),
+                        s.no_steps_hint.to_string(),
                         String::new(),
                     )
                 }
@@ -934,7 +974,7 @@ impl MochiBreakState {
             CyclePhase::OnBreak {
                 title, description, ..
             } => (
-                "Идёт перерыв — отдыхай!".to_string(),
+                s.badge_on_break.to_string(),
                 title.clone(),
                 description.clone(),
             ),
@@ -949,11 +989,11 @@ impl MochiBreakState {
                 ui.vertical_centered(|ui| {
                     ui.set_width(210.0);
                     let speech = if !self.scheduler.is_running {
-                        "Моти дремлет... Нажми Старт!"
+                        s.speech_paused
                     } else if is_break {
-                        "Отдохни и попей вкусного чаю!"
+                        s.speech_break
                     } else {
-                        "Работаем спокойно, я напомню!"
+                        s.speech_working
                     };
 
                     egui::Frame::new()
@@ -1032,9 +1072,9 @@ impl MochiBreakState {
             // Primary controls bar
             ui.horizontal_wrapped(|ui| {
                 let primary_label = if self.scheduler.is_running {
-                    "Пауза"
+                    s.btn_pause
                 } else {
-                    "Старт"
+                    s.btn_start
                 };
                 if Self::pill_button(
                     ui,
@@ -1049,12 +1089,12 @@ impl MochiBreakState {
                 )
                 .clicked()
                 {
-                    self.scheduler.toggle_pause();
+                    self.scheduler.toggle_pause(lang);
                 }
 
                 if Self::pill_button(
                     ui,
-                    "Сброс",
+                    s.btn_reset,
                     palette.surface_alt,
                     palette.text,
                     Stroke::new(1.0_f32, palette.border),
@@ -1067,9 +1107,9 @@ impl MochiBreakState {
                 if Self::pill_button(
                     ui,
                     if is_break {
-                        "Завершить перерыв"
+                        s.btn_finish_break
                     } else {
-                        "Следующий этап"
+                        s.btn_next_step
                     },
                     palette.surface_alt,
                     palette.text,
@@ -1078,13 +1118,13 @@ impl MochiBreakState {
                 .clicked()
                 {
                     self.scheduler.advance_to_next_step(&self.config);
-                    self.scheduler.set_toast("Переключено на следующий этап");
+                    self.scheduler.set_toast(s.toast_next_step);
                 }
 
                 if !is_break {
                     if Self::pill_button(
                         ui,
-                        "Перерыв 5 мин",
+                        s.btn_break_5m,
                         palette.break_soft,
                         palette.text,
                         Stroke::new(1.0_f32, palette.break_accent),
@@ -1093,8 +1133,8 @@ impl MochiBreakState {
                     {
                         self.scheduler.start_break_now(
                             5,
-                            "Внеплановый перерыв".to_string(),
-                            "Потянись, посмотри вдаль и переключи внимание на 5 минут!".to_string(),
+                            s.unscheduled_break_title.to_string(),
+                            s.unscheduled_break_desc.to_string(),
                             MascotStyle::TeaBreak,
                             false,
                         );
@@ -1104,12 +1144,12 @@ impl MochiBreakState {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if Self::small_pill_button(
                         ui,
-                        "Тест уведомления",
+                        s.btn_test_alert,
                         palette.surface_alt,
                         palette.text_muted,
                         palette.border,
                     )
-                    .on_hover_text("Проверить звук и всплывающую карточку справа внизу")
+                    .on_hover_text(s.btn_test_alert_hover)
                     .clicked()
                     {
                         let ev = self.scheduler.trigger_test_alert(&self.config);
@@ -1133,7 +1173,7 @@ impl MochiBreakState {
         Self::rpg_card(ui, palette, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Текущий цикл разминок")
+                    RichText::new(s.section_current_cycle)
                         .size(15.0)
                         .strong()
                         .color(palette.text),
@@ -1141,7 +1181,7 @@ impl MochiBreakState {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if Self::small_pill_button(
                         ui,
-                        "Изменить цикл",
+                        s.btn_edit_cycle,
                         palette.surface_alt,
                         palette.text,
                         palette.border,
@@ -1162,7 +1202,7 @@ impl MochiBreakState {
                     .routine_steps
                     .iter()
                     .enumerate()
-                    .filter(|(_, s)| s.enabled)
+                    .filter(|(_, st)| st.enabled)
                     .collect();
 
                 for (pos, (orig_idx, step)) in enabled.iter().enumerate() {
@@ -1194,21 +1234,18 @@ impl MochiBreakState {
                                         .strong()
                                         .color(palette.text),
                                 );
-                                let timing = if step.break_minutes > 0 {
-                                    format!(
-                                        "Через {} мин · перерыв {} мин",
-                                        step.work_minutes, step.break_minutes
-                                    )
-                                } else {
-                                    format!("Через {} мин · быстрая разминка", step.work_minutes)
-                                };
+                                let timing = i18n::fmt_step_timing(
+                                    lang,
+                                    step.work_minutes,
+                                    step.break_minutes,
+                                );
                                 ui.label(RichText::new(timing).size(11.5).color(palette.text_muted));
                             });
                         })
                         .response
                         .interact(egui::Sense::click());
 
-                    if resp.on_hover_text("Нажми, чтобы перейти к этому этапу").clicked() {
+                    if resp.on_hover_text(s.step_card_hover).clicked() {
                         clicked_step = Some(*orig_idx);
                     }
 
@@ -1229,7 +1266,7 @@ impl MochiBreakState {
         Self::rpg_card(ui, palette, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Активные личные напоминания")
+                    RichText::new(s.section_active_reminders)
                         .size(15.0)
                         .strong()
                         .color(palette.text),
@@ -1237,7 +1274,7 @@ impl MochiBreakState {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if Self::small_pill_button(
                         ui,
-                        "+ Добавить своё",
+                        s.btn_add_custom,
                         palette.accent_soft,
                         palette.text,
                         palette.border,
@@ -1259,11 +1296,9 @@ impl MochiBreakState {
             if active.is_empty() {
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(
-                        "Пока нет включённых личных напоминаний. Можно добавить «Выпить воды», «Гимнастику для глаз» или любое другое во вкладке «Напоминания»!",
-                    )
-                    .size(12.5)
-                    .color(palette.text_muted),
+                    RichText::new(s.no_active_reminders_hint)
+                        .size(12.5)
+                        .color(palette.text_muted),
                 );
             } else {
                 ui.add_space(6.0);
@@ -1273,7 +1308,7 @@ impl MochiBreakState {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&rem.title).strong().color(palette.text));
                             ui.label(
-                                RichText::new(format!("({})", rem.schedule.summary()))
+                                RichText::new(format!("({})", rem.schedule.summary(lang)))
                                     .size(12.0)
                                     .color(palette.text_muted),
                             );
@@ -1285,10 +1320,10 @@ impl MochiBreakState {
                                             .scheduler
                                             .custom_remaining_secs(&rem.id)
                                             .unwrap_or(0.0);
-                                        format!("через {}", format_mm_ss(secs))
+                                        i18n::fmt_in_time(lang, &format_mm_ss(secs))
                                     }
                                     ReminderSchedule::DailyTime { hour, minute } => {
-                                        format!("в {:02}:{:02}", hour, minute)
+                                        i18n::fmt_at_time(lang, hour, minute)
                                     }
                                 };
                                 ui.label(
@@ -1306,21 +1341,21 @@ impl MochiBreakState {
     }
 
     fn render_cycle_tab(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         Self::rpg_card(ui, palette, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Настройка цикла разминок и перерывов")
+                        RichText::new(s.cycle_title)
                             .size(16.0)
                             .strong()
                             .color(palette.text),
                     );
                     ui.label(
-                        RichText::new(
-                            "Этапы повторяются по кругу. Настрой интервалы, названия, подсказки и длительность перерыва под свой ритм.",
-                        )
-                        .size(12.5)
-                        .color(palette.text_muted),
+                        RichText::new(s.cycle_desc)
+                            .size(12.5)
+                            .color(palette.text_muted),
                     );
                 });
             });
@@ -1329,7 +1364,7 @@ impl MochiBreakState {
             ui.horizontal_wrapped(|ui| {
                 if Self::pill_button(
                     ui,
-                    "+ Добавить этап в цикл",
+                    s.btn_add_step,
                     palette.accent,
                     palette.accent_text,
                     Stroke::NONE,
@@ -1338,8 +1373,8 @@ impl MochiBreakState {
                 {
                     self.config.routine_steps.push(RoutineStep {
                         id: Uuid::new_v4().to_string(),
-                        title: "Новый этап разминки".to_string(),
-                        description: "Сделай паузу, потянись и улыбнись!".to_string(),
+                        title: s.new_step_title.to_string(),
+                        description: s.new_step_desc.to_string(),
                         work_minutes: 30,
                         break_minutes: 3,
                         enabled: true,
@@ -1351,17 +1386,17 @@ impl MochiBreakState {
 
                 if Self::pill_button(
                     ui,
-                    "Стандартный цикл (30 / 30 + 5 мин)",
+                    s.btn_reset_default_cycle,
                     palette.surface_alt,
                     palette.text,
                     Stroke::new(1.0_f32, palette.border),
                 )
                 .clicked()
                 {
-                    self.config.routine_steps = RoutineStep::default_cycle();
+                    self.config.routine_steps = RoutineStep::default_cycle(lang);
                     self.config.save();
                     self.scheduler.select_first_enabled_step(&self.config);
-                    self.scheduler.set_toast("Восстановлен стандартный цикл");
+                    self.scheduler.set_toast(s.toast_default_cycle_restored);
                 }
             });
         });
@@ -1382,7 +1417,7 @@ impl MochiBreakState {
                         changed = true;
                     }
                     ui.label(
-                        RichText::new(format!("Этап {}", idx + 1))
+                        RichText::new(i18n::fmt_step_number(lang, idx + 1))
                             .size(14.5)
                             .strong()
                             .color(palette.accent),
@@ -1394,7 +1429,7 @@ impl MochiBreakState {
                             .inner_margin(Margin::symmetric(8, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new("Сейчас активен")
+                                    RichText::new(s.active_now_badge)
                                         .size(11.5)
                                         .color(palette.text),
                                 );
@@ -1405,7 +1440,7 @@ impl MochiBreakState {
                         if total_steps > 1 {
                             if Self::small_pill_button(
                                 ui,
-                                "Удалить",
+                                s.btn_delete,
                                 palette.surface_alt,
                                 palette.danger,
                                 palette.border,
@@ -1418,7 +1453,7 @@ impl MochiBreakState {
                         if idx + 1 < total_steps
                             && Self::small_pill_button(
                                 ui,
-                                "Вниз",
+                                s.btn_down,
                                 palette.surface_alt,
                                 palette.text,
                                 palette.border,
@@ -1430,7 +1465,7 @@ impl MochiBreakState {
                         if idx > 0
                             && Self::small_pill_button(
                                 ui,
-                                "Вверх",
+                                s.btn_up,
                                 palette.surface_alt,
                                 palette.text,
                                 palette.border,
@@ -1445,7 +1480,7 @@ impl MochiBreakState {
                 ui.add_space(6.0);
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Задача:").size(13.0).color(palette.text_muted));
+                    ui.label(RichText::new(s.field_task).size(13.0).color(palette.text_muted));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut step.title)
@@ -1459,7 +1494,7 @@ impl MochiBreakState {
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Подсказка:")
+                        RichText::new(s.field_hint)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
@@ -1480,7 +1515,7 @@ impl MochiBreakState {
                 // Work duration
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new("Напомнить через:")
+                        RichText::new(s.field_remind_in)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
@@ -1491,6 +1526,7 @@ impl MochiBreakState {
                         1,
                         240,
                         palette,
+                        lang,
                     ) {
                         changed = true;
                     }
@@ -1498,7 +1534,7 @@ impl MochiBreakState {
                         let active = step.work_minutes == preset;
                         if Self::small_pill_button(
                             ui,
-                            &format!("{}м", preset),
+                            &format!("{}{}", preset, s.unit_min_short),
                             if active {
                                 palette.accent
                             } else {
@@ -1522,7 +1558,7 @@ impl MochiBreakState {
                 // Break duration
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new("Длительность перерыва:")
+                        RichText::new(s.field_break_duration)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
@@ -1533,14 +1569,20 @@ impl MochiBreakState {
                         0,
                         60,
                         palette,
+                        lang,
                     ) {
                         changed = true;
                     }
-                    for (preset, lbl) in [(0u32, "Без таймера"), (2, "2м"), (5, "5м"), (10, "10м"), (15, "15м")] {
+                    for preset in [0u32, 2, 5, 10, 15] {
+                        let lbl = if preset == 0 {
+                            s.no_timer_preset.to_string()
+                        } else {
+                            format!("{}{}", preset, s.unit_min_short)
+                        };
                         let active = step.break_minutes == preset;
                         if Self::small_pill_button(
                             ui,
-                            lbl,
+                            &lbl,
                             if active {
                                 palette.break_accent
                             } else {
@@ -1564,7 +1606,7 @@ impl MochiBreakState {
                 // Mascot pose selector
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new("Настроение Моти:")
+                        RichText::new(s.field_mascot_mood)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
@@ -1572,7 +1614,7 @@ impl MochiBreakState {
                         let selected = step.style == st;
                         if Self::small_pill_button(
                             ui,
-                            st.label(),
+                            st.label(lang),
                             if selected {
                                 palette.accent_soft
                             } else {
@@ -1622,49 +1664,52 @@ impl MochiBreakState {
     }
 
     fn render_reminders_tab(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
+        let lang = self.config.language;
+        let s = i18n::t(lang);
+        let suffix_min = format!(" {}", s.unit_min);
+        let suffix_hour = format!(" {}", s.unit_hour_short);
+
         // Add new custom reminder card
         Self::rpg_card(ui, palette, |ui| {
             ui.label(
-                RichText::new("Добавить своё напоминание")
+                RichText::new(s.rem_add_title)
                     .size(16.0)
                     .strong()
                     .color(palette.text),
             );
             ui.label(
-                RichText::new(
-                    "Создай дополнительные напоминания: регулярные (вода, глаза, осанка), на конкретное время дня (витамины, обед) или разовый таймер.",
-                )
-                .size(12.5)
-                .color(palette.text_muted),
+                RichText::new(s.rem_add_desc)
+                    .size(12.5)
+                    .color(palette.text_muted),
             );
 
             ui.add_space(8.0);
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Название:").size(13.0).color(palette.text_muted));
+                ui.label(RichText::new(s.field_name).size(13.0).color(palette.text_muted));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_rem.title)
-                        .hint_text("Например: Выпить стакан воды / Проверить осанку")
+                        .hint_text(s.rem_name_hint)
                         .desired_width(ui.available_width()),
                 );
             });
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Заметка:").size(13.0).color(palette.text_muted));
+                ui.label(RichText::new(s.field_note).size(13.0).color(palette.text_muted));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_rem.note)
-                        .hint_text("Необязательное тёплое сообщение для себя")
+                        .hint_text(s.rem_note_hint)
                         .desired_width(ui.available_width()),
                 );
             });
 
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Тип:").size(13.0).color(palette.text_muted));
+                ui.label(RichText::new(s.field_type).size(13.0).color(palette.text_muted));
                 for (kind, lbl) in [
-                    (NewReminderKind::Interval, "Повторять по интервалу"),
-                    (NewReminderKind::DailyTime, "Каждый день в ЧЧ:ММ"),
-                    (NewReminderKind::OneShot, "Разовый таймер"),
+                    (NewReminderKind::Interval, s.rem_kind_interval),
+                    (NewReminderKind::DailyTime, s.rem_kind_daily),
+                    (NewReminderKind::OneShot, s.rem_kind_oneshot),
                 ] {
                     let selected = self.new_rem.kind == kind;
                     if Self::small_pill_button(
@@ -1692,59 +1737,63 @@ impl MochiBreakState {
             ui.horizontal_wrapped(|ui| match self.new_rem.kind {
                 NewReminderKind::Interval => {
                     ui.label(
-                        RichText::new("Каждые:")
+                        RichText::new(s.field_every)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
                     ui.add(
                         egui::DragValue::new(&mut self.new_rem.every_minutes)
                             .range(1..=480)
-                            .suffix(" мин"),
+                            .suffix(suffix_min.clone()),
                     );
                 }
                 NewReminderKind::DailyTime => {
-                    ui.label(RichText::new("Время:").size(13.0).color(palette.text_muted));
-                    ui.add(egui::DragValue::new(&mut self.new_rem.hour).range(0..=23).suffix(" ч"));
+                    ui.label(RichText::new(s.field_time).size(13.0).color(palette.text_muted));
+                    ui.add(
+                        egui::DragValue::new(&mut self.new_rem.hour)
+                            .range(0..=23)
+                            .suffix(suffix_hour.clone()),
+                    );
                     ui.label(":");
                     ui.add(
                         egui::DragValue::new(&mut self.new_rem.minute)
                             .range(0..=59)
-                            .suffix(" мин"),
+                            .suffix(suffix_min.clone()),
                     );
                 }
                 NewReminderKind::OneShot => {
                     ui.label(
-                        RichText::new("Напомнить через:")
+                        RichText::new(s.field_remind_in)
                             .size(13.0)
                             .color(palette.text_muted),
                     );
                     ui.add(
                         egui::DragValue::new(&mut self.new_rem.one_shot_minutes)
                             .range(1..=480)
-                            .suffix(" мин"),
+                            .suffix(suffix_min.clone()),
                     );
                 }
             });
 
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("Таймер перерыва (0 = без таймера):")
+                    RichText::new(s.field_break_timer_opt)
                         .size(13.0)
                         .color(palette.text_muted),
                 );
                 ui.add(
                     egui::DragValue::new(&mut self.new_rem.break_minutes)
                         .range(0..=60)
-                        .suffix(" мин"),
+                        .suffix(suffix_min.clone()),
                 );
 
                 ui.add_space(10.0);
-                ui.label(RichText::new("Стиль:").size(13.0).color(palette.text_muted));
+                ui.label(RichText::new(s.field_style).size(13.0).color(palette.text_muted));
                 egui::ComboBox::from_id_salt("new_rem_style")
-                    .selected_text(self.new_rem.style.label())
+                    .selected_text(self.new_rem.style.label(lang))
                     .show_ui(ui, |ui| {
                         for st in MascotStyle::ALL {
-                            ui.selectable_value(&mut self.new_rem.style, st, st.label());
+                            ui.selectable_value(&mut self.new_rem.style, st, st.label(lang));
                         }
                     });
             });
@@ -1754,7 +1803,7 @@ impl MochiBreakState {
             ui.add_enabled_ui(can_add, |ui| {
                 if Self::pill_button(
                     ui,
-                    "+ Добавить напоминание",
+                    s.btn_add_reminder,
                     palette.accent,
                     palette.accent_text,
                     Stroke::NONE,
@@ -1786,7 +1835,7 @@ impl MochiBreakState {
                     self.config.custom_reminders.push(rem);
                     self.config.save();
                     self.scheduler.sync_custom_reminders(&self.config);
-                    self.scheduler.set_toast("Напоминание добавлено!");
+                    self.scheduler.set_toast(s.toast_reminder_added);
                     self.new_rem.title.clear();
                     self.new_rem.note.clear();
                 }
@@ -1802,10 +1851,7 @@ impl MochiBreakState {
 
         if self.config.custom_reminders.is_empty() {
             Self::rpg_card(ui, palette, |ui| {
-                ui.label(
-                    RichText::new("Список своих напоминаний пока пуст — создай первое выше!")
-                        .color(palette.text_muted),
-                );
+                ui.label(RichText::new(s.rem_empty_list).color(palette.text_muted));
             });
         } else {
             for idx in 0..self.config.custom_reminders.len() {
@@ -1839,7 +1885,7 @@ impl MochiBreakState {
                                     .inner_margin(Margin::symmetric(8, 2))
                                     .show(ui, |ui| {
                                         ui.label(
-                                            RichText::new(rem.schedule.summary())
+                                            RichText::new(rem.schedule.summary(lang))
                                                 .size(11.5)
                                                 .color(palette.text_muted),
                                         );
@@ -1852,9 +1898,9 @@ impl MochiBreakState {
                                     ) {
                                         if let Some(secs) = remaining_opt {
                                             ui.label(
-                                                RichText::new(format!(
-                                                    "через {}",
-                                                    format_mm_ss(secs)
+                                                RichText::new(i18n::fmt_in_time(
+                                                    lang,
+                                                    &format_mm_ss(secs),
                                                 ))
                                                 .size(12.0)
                                                 .strong()
@@ -1876,7 +1922,7 @@ impl MochiBreakState {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if Self::small_pill_button(
                                 ui,
-                                "Удалить",
+                                s.btn_delete,
                                 palette.surface_alt,
                                 palette.danger,
                                 palette.border,
@@ -1887,7 +1933,7 @@ impl MochiBreakState {
                             }
                             if Self::small_pill_button(
                                 ui,
-                                if is_editing { "Свернуть" } else { "Изменить" },
+                                if is_editing { s.btn_collapse } else { s.btn_edit },
                                 palette.surface_alt,
                                 palette.text,
                                 palette.border,
@@ -1902,7 +1948,7 @@ impl MochiBreakState {
                             }
                             if Self::small_pill_button(
                                 ui,
-                                "Тест",
+                                s.btn_test,
                                 palette.accent_soft,
                                 palette.text,
                                 palette.border,
@@ -1919,7 +1965,7 @@ impl MochiBreakState {
                         ui.separator();
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            ui.label("Название:");
+                            ui.label(s.field_name);
                             if ui
                                 .add(
                                     egui::TextEdit::singleline(&mut rem.title)
@@ -1931,7 +1977,7 @@ impl MochiBreakState {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Заметка:");
+                            ui.label(s.field_note);
                             if ui
                                 .add(
                                     egui::TextEdit::singleline(&mut rem.note)
@@ -1944,12 +1990,12 @@ impl MochiBreakState {
                         });
                         ui.horizontal_wrapped(|ui| match &mut rem.schedule {
                             ReminderSchedule::Interval { every_minutes } => {
-                                ui.label("Каждые:");
+                                ui.label(s.field_every);
                                 if ui
                                     .add(
                                         egui::DragValue::new(every_minutes)
                                             .range(1..=480)
-                                            .suffix(" мин"),
+                                            .suffix(suffix_min.clone()),
                                     )
                                     .changed()
                                 {
@@ -1957,28 +2003,36 @@ impl MochiBreakState {
                                 }
                             }
                             ReminderSchedule::DailyTime { hour, minute } => {
-                                ui.label("Время:");
+                                ui.label(s.field_time);
                                 if ui
-                                    .add(egui::DragValue::new(hour).range(0..=23).suffix(" ч"))
+                                    .add(
+                                        egui::DragValue::new(hour)
+                                            .range(0..=23)
+                                            .suffix(suffix_hour.clone()),
+                                    )
                                     .changed()
                                 {
                                     changed = true;
                                 }
                                 ui.label(":");
                                 if ui
-                                    .add(egui::DragValue::new(minute).range(0..=59).suffix(" мин"))
+                                    .add(
+                                        egui::DragValue::new(minute)
+                                            .range(0..=59)
+                                            .suffix(suffix_min.clone()),
+                                    )
                                     .changed()
                                 {
                                     changed = true;
                                 }
                             }
                             ReminderSchedule::OneShot { in_minutes } => {
-                                ui.label("Через:");
+                                ui.label(s.field_in);
                                 if ui
                                     .add(
                                         egui::DragValue::new(in_minutes)
                                             .range(1..=480)
-                                            .suffix(" мин"),
+                                            .suffix(suffix_min.clone()),
                                     )
                                     .changed()
                                 {
@@ -1987,24 +2041,24 @@ impl MochiBreakState {
                             }
                         });
                         ui.horizontal_wrapped(|ui| {
-                            ui.label("Перерыв:");
+                            ui.label(s.field_break_short);
                             if ui
                                 .add(
                                     egui::DragValue::new(&mut rem.break_minutes)
                                         .range(0..=60)
-                                        .suffix(" мин"),
+                                        .suffix(suffix_min.clone()),
                                 )
                                 .changed()
                             {
                                 changed = true;
                             }
                             ui.add_space(8.0);
-                            ui.label("Стиль:");
+                            ui.label(s.field_style);
                             for st in MascotStyle::ALL {
                                 let sel = rem.style == st;
                                 if Self::small_pill_button(
                                     ui,
-                                    st.label(),
+                                    st.label(lang),
                                     if sel {
                                         palette.accent_soft
                                     } else {
@@ -2047,16 +2101,65 @@ impl MochiBreakState {
     }
 
     fn render_settings_tab(&mut self, ui: &mut egui::Ui, palette: &ThemePalette, ctx: &egui::Context) {
-        // 1. Themes card
+        let lang = self.config.language;
+        let s = i18n::t(lang);
+
+        // 0. Language card
         Self::rpg_card(ui, palette, |ui| {
             ui.label(
-                RichText::new("Тема оформления")
+                RichText::new(s.settings_lang_title)
                     .size(16.0)
                     .strong()
                     .color(palette.text),
             );
             ui.label(
-                RichText::new("Выбери уютную светлую или мягкую тёмную палитру.")
+                RichText::new(s.settings_lang_desc)
+                    .size(12.5)
+                    .color(palette.text_muted),
+            );
+            ui.add_space(8.0);
+            let mut next_lang: Option<Language> = None;
+            ui.horizontal_wrapped(|ui| {
+                for l in Language::ALL {
+                    let selected = lang == l;
+                    if Self::pill_button(
+                        ui,
+                        &format!("{} ({})", l.native_name(), l.short_code()),
+                        if selected {
+                            palette.accent
+                        } else {
+                            palette.surface_alt
+                        },
+                        if selected {
+                            palette.accent_text
+                        } else {
+                            palette.text
+                        },
+                        Stroke::new(1.0_f32, palette.border),
+                    )
+                    .clicked()
+                    {
+                        next_lang = Some(l);
+                    }
+                }
+            });
+            if let Some(l) = next_lang {
+                self.apply_language(l, ctx);
+            }
+        });
+
+        ui.add_space(12.0);
+
+        // 1. Themes card
+        Self::rpg_card(ui, palette, |ui| {
+            ui.label(
+                RichText::new(s.settings_themes_title)
+                    .size(16.0)
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.label(
+                RichText::new(s.settings_themes_desc)
                     .size(12.5)
                     .color(palette.text_muted),
             );
@@ -2099,7 +2202,7 @@ impl MochiBreakState {
                                     if selected {
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                             ui.label(
-                                                RichText::new("Выбрана")
+                                                RichText::new(s.theme_selected)
                                                     .size(11.0)
                                                     .strong()
                                                     .color(tp.accent),
@@ -2109,7 +2212,7 @@ impl MochiBreakState {
                                 });
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(theme_id.label())
+                                    RichText::new(theme_id.label(lang))
                                         .size(12.5)
                                         .strong()
                                         .color(tp.text),
@@ -2136,22 +2239,20 @@ impl MochiBreakState {
         // 2. Notification Sounds card
         Self::rpg_card(ui, palette, |ui| {
             ui.label(
-                RichText::new("Звук уведомлений")
+                RichText::new(s.settings_sound_title)
                     .size(16.0)
                     .strong()
                     .color(palette.text),
             );
             ui.label(
-                RichText::new(
-                    "Используй встроенный звук уведомления или загрузи свой файл (WAV, MP3, OGG, FLAC).",
-                )
-                .size(12.5)
-                .color(palette.text_muted),
+                RichText::new(s.settings_sound_desc)
+                    .size(12.5)
+                    .color(palette.text_muted),
             );
 
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Громкость:").size(13.5).color(palette.text));
+                ui.label(RichText::new(s.field_volume).size(13.5).color(palette.text));
                 let mut vol_pct = (self.config.volume * 100.0).round();
                 if ui
                     .add(egui::Slider::new(&mut vol_pct, 0.0..=100.0).suffix("%"))
@@ -2160,7 +2261,7 @@ impl MochiBreakState {
                     self.config.volume = (vol_pct / 100.0).clamp(0.0, 1.0);
                     self.config.save();
                 }
-                if ui.checkbox(&mut self.config.muted, "Отключить звук").changed() {
+                if ui.checkbox(&mut self.config.muted, s.check_mute).changed() {
                     self.config.save();
                 }
             });
@@ -2184,9 +2285,9 @@ impl MochiBreakState {
                         }
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(b.label()).strong().color(palette.text));
+                            ui.label(RichText::new(b.label(lang)).strong().color(palette.text));
                             ui.label(
-                                RichText::new(b.description())
+                                RichText::new(b.description(lang))
                                     .size(12.0)
                                     .color(palette.text_muted),
                             );
@@ -2194,7 +2295,7 @@ impl MochiBreakState {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if Self::small_pill_button(
                                 ui,
-                                "Прослушать",
+                                s.btn_preview_sound,
                                 palette.accent_soft,
                                 palette.text,
                                 palette.border,
@@ -2234,7 +2335,7 @@ impl MochiBreakState {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
-                                RichText::new(format!("Мой звук: {}", entry.name))
+                                RichText::new(format!("{}: {}", s.custom_sound_prefix, entry.name))
                                     .strong()
                                     .color(palette.accent),
                             );
@@ -2247,7 +2348,7 @@ impl MochiBreakState {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if Self::small_pill_button(
                                 ui,
-                                "Удалить",
+                                s.btn_delete,
                                 palette.surface,
                                 palette.danger,
                                 palette.border,
@@ -2258,7 +2359,7 @@ impl MochiBreakState {
                             }
                             if Self::small_pill_button(
                                 ui,
-                                "Прослушать",
+                                s.btn_preview_sound,
                                 palette.accent_soft,
                                 palette.text,
                                 palette.border,
@@ -2291,14 +2392,14 @@ impl MochiBreakState {
             ui.horizontal_wrapped(|ui| {
                 if Self::pill_button(
                     ui,
-                    "+ Загрузить свой звук (WAV / MP3 / OGG / FLAC)",
+                    s.btn_upload_sound,
                     palette.accent,
                     palette.accent_text,
                     Stroke::NONE,
                 )
                 .clicked()
                 {
-                    match pick_and_import_custom_sound() {
+                    match pick_and_import_custom_sound(lang) {
                         Ok(Some(entry)) => {
                             let choice = SoundChoice::Custom {
                                 id: entry.id.clone(),
@@ -2313,7 +2414,7 @@ impl MochiBreakState {
                                 self.config.volume.max(0.55),
                             );
                             self.audio_feedback =
-                                Some((format!("Звук «{}» загружен и выбран!", name), false));
+                                Some((i18n::fmt_sound_loaded(lang, &name), false));
                         }
                         Ok(None) => {}
                         Err(err) => {
@@ -2326,9 +2427,9 @@ impl MochiBreakState {
                 if Self::small_pill_button(
                     ui,
                     if silent_sel {
-                        "Без звука (выбрано)"
+                        s.btn_silent_selected
                     } else {
-                        "Без звука"
+                        s.btn_silent
                     },
                     if silent_sel {
                         palette.accent_soft
@@ -2366,23 +2467,21 @@ impl MochiBreakState {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Комбинации клавиш")
+                        RichText::new(s.settings_hotkeys_title)
                             .size(16.0)
                             .strong()
                             .color(palette.text),
                     );
                     ui.label(
-                        RichText::new(
-                            "Нажми на кнопку с сочетанием, затем нажми нужную комбинацию клавиш (Esc — отмена).",
-                        )
-                        .size(12.5)
-                        .color(palette.text_muted),
+                        RichText::new(s.settings_hotkeys_desc)
+                            .size(12.5)
+                            .color(palette.text_muted),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if Self::small_pill_button(
                         ui,
-                        "Сбросить по умолчанию",
+                        s.btn_reset_defaults,
                         palette.surface_alt,
                         palette.text,
                         palette.border,
@@ -2393,7 +2492,7 @@ impl MochiBreakState {
                         self.config.save();
                         self.hotkeys.reload(self.config.hotkeys.clone());
                         self.recording_hotkey = None;
-                        self.scheduler.set_toast("Горячие клавиши сброшены");
+                        self.scheduler.set_toast(s.toast_hotkeys_reset);
                     }
                 });
             });
@@ -2402,7 +2501,7 @@ impl MochiBreakState {
             if ui
                 .checkbox(
                     &mut self.config.hotkeys.global_enabled,
-                    "Глобальные горячие клавиши (работают даже когда окно свёрнуто; требуется Ctrl / Alt / Shift или F1–F12)",
+                    s.check_global_hotkeys,
                 )
                 .changed()
             {
@@ -2420,13 +2519,13 @@ impl MochiBreakState {
                 palette.soft_card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(action.label()).size(13.5).color(palette.text));
+                        ui.label(RichText::new(action.label(lang)).size(13.5).color(palette.text));
 
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if binding.is_some()
                                 && Self::small_pill_button(
                                     ui,
-                                    "Очистить",
+                                    s.btn_clear,
                                     palette.surface,
                                     palette.text_muted,
                                     palette.border,
@@ -2439,11 +2538,11 @@ impl MochiBreakState {
                             }
 
                             let btn_text = if is_recording {
-                                "Нажмите клавиши...".to_string()
+                                s.hotkey_press_keys.to_string()
                             } else if let Some(b) = binding {
                                 b.format_display()
                             } else {
-                                "Не назначено".to_string()
+                                s.hotkey_unbound.to_string()
                             };
 
                             let btn_fill = if is_recording {
@@ -2478,9 +2577,9 @@ impl MochiBreakState {
                             }
 
                             let (status_txt, status_col) = match status {
-                                BindingStatus::GlobalActive => ("Глобально", palette.success),
-                                BindingStatus::InAppOnly => ("В окне", palette.text_muted),
-                                BindingStatus::Conflict => ("Занято в ОС", palette.warning),
+                                BindingStatus::GlobalActive => (s.status_global, palette.success),
+                                BindingStatus::InAppOnly => (s.status_in_app, palette.text_muted),
+                                BindingStatus::Conflict => (s.status_conflict, palette.warning),
                                 BindingStatus::Unbound => ("—", palette.text_muted),
                             };
                             ui.label(RichText::new(status_txt).size(11.5).color(status_col));
@@ -2495,7 +2594,7 @@ impl MochiBreakState {
         // 4. General behavior card
         Self::rpg_card(ui, palette, |ui| {
             ui.label(
-                RichText::new("Поведение приложения")
+                RichText::new(s.settings_behavior_title)
                     .size(16.0)
                     .strong()
                     .color(palette.text),
@@ -2504,7 +2603,7 @@ impl MochiBreakState {
 
             let mut dirty = false;
             ui.horizontal(|ui| {
-                ui.label("Откладывать напоминание на:");
+                ui.label(s.field_snooze_by);
                 if Self::minutes_input(
                     ui,
                     "settings_snooze_min",
@@ -2512,6 +2611,7 @@ impl MochiBreakState {
                     1,
                     30,
                     palette,
+                    lang,
                 ) {
                     dirty = true;
                 }
@@ -2519,7 +2619,7 @@ impl MochiBreakState {
             if ui
                 .checkbox(
                     &mut self.config.minimize_to_tray_on_close,
-                    "Сворачивать в трей при нажатии «Закрыть» (×) вместо выхода",
+                    s.check_minimize_to_tray,
                 )
                 .changed()
             {
@@ -2528,26 +2628,20 @@ impl MochiBreakState {
             if ui
                 .checkbox(
                     &mut self.config.bring_to_front_on_alert,
-                    "Показывать красивую карточку уведомления справа внизу поверх всех окон",
+                    s.check_corner_popup,
                 )
                 .changed()
             {
                 dirty = true;
             }
             if ui
-                .checkbox(
-                    &mut self.config.auto_start_break,
-                    "Автоматически запускать обратный отсчёт перерыва (без нажатия кнопки)",
-                )
+                .checkbox(&mut self.config.auto_start_break, s.check_auto_start_break)
                 .changed()
             {
                 dirty = true;
             }
             if ui
-                .checkbox(
-                    &mut self.config.auto_start_timer,
-                    "Запускать таймер автоматически при открытии приложения",
-                )
+                .checkbox(&mut self.config.auto_start_timer, s.check_auto_start_timer)
                 .changed()
             {
                 dirty = true;
@@ -2560,7 +2654,7 @@ impl MochiBreakState {
             ui.horizontal_wrapped(|ui| {
                 if Self::small_pill_button(
                     ui,
-                    "Свернуть в трей сейчас",
+                    s.btn_minimize_now,
                     palette.accent_soft,
                     palette.text,
                     palette.border,
@@ -2571,7 +2665,7 @@ impl MochiBreakState {
                 }
                 if Self::small_pill_button(
                     ui,
-                    "Выйти из приложения полностью",
+                    s.btn_quit_full,
                     palette.surface_alt,
                     palette.danger,
                     palette.border,
@@ -2588,6 +2682,8 @@ impl MochiBreakState {
         let Some(alert) = self.scheduler.active_alerts.front().cloned() else {
             return;
         };
+        let lang = self.config.language;
+        let s = i18n::t(lang);
         let queue_extra = self.scheduler.active_alerts.len().saturating_sub(1);
         let screen = ctx.screen_rect();
 
@@ -2642,14 +2738,14 @@ impl MochiBreakState {
                     let tag = match alert.source {
                         AlertSource::RoutineStep { .. } => {
                             if alert.break_minutes > 0 {
-                                format!("Перерыв {} мин", alert.break_minutes)
+                                i18n::fmt_break_mins(lang, alert.break_minutes)
                             } else {
-                                "Пора размяться!".to_string()
+                                s.alert_badge_stretch.to_string()
                             }
                         }
-                        AlertSource::CustomReminder { .. } => "Твоё напоминание".to_string(),
-                        AlertSource::BreakFinished => "Перерыв окончен".to_string(),
-                        AlertSource::Test => "Тестовое уведомление".to_string(),
+                        AlertSource::CustomReminder { .. } => s.alert_badge_custom.to_string(),
+                        AlertSource::BreakFinished => s.alert_badge_break_done.to_string(),
+                        AlertSource::Test => s.alert_badge_test.to_string(),
                     };
 
                     egui::Frame::new()
@@ -2684,7 +2780,7 @@ impl MochiBreakState {
                     if alert.break_minutes > 0 {
                         if Self::pill_button(
                             ui,
-                            &format!("Начать перерыв ({} мин)", alert.break_minutes),
+                            &i18n::fmt_start_break_mins(lang, alert.break_minutes),
                             palette.break_accent,
                             palette.accent_text,
                             Stroke::NONE,
@@ -2700,11 +2796,11 @@ impl MochiBreakState {
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         let done_text = if alert.break_minutes > 0 {
-                            "Пропустить перерыв"
+                            s.btn_skip_break
                         } else if matches!(alert.source, AlertSource::RoutineStep { .. }) {
-                            "Готово, я размялся!"
+                            s.btn_done_stretched
                         } else {
-                            "Готово!"
+                            s.btn_done
                         };
                         if Self::pill_button(
                             ui,
@@ -2730,7 +2826,7 @@ impl MochiBreakState {
                         if !matches!(alert.source, AlertSource::BreakFinished | AlertSource::Test) {
                             if Self::pill_button(
                                 ui,
-                                &format!("Отложить (+{} мин)", self.config.snooze_minutes),
+                                &i18n::fmt_snooze_btn(lang, self.config.snooze_minutes),
                                 palette.surface_alt,
                                 palette.text,
                                 Stroke::new(1.0_f32, palette.border),
@@ -2747,7 +2843,7 @@ impl MochiBreakState {
                     if let Some(snd) = &alert.sound {
                         if Self::small_pill_button(
                             ui,
-                            "Повторить звук",
+                            s.btn_replay_sound,
                             palette.surface_alt,
                             palette.text_muted,
                             palette.border,
@@ -2765,7 +2861,7 @@ impl MochiBreakState {
                     if queue_extra > 0 {
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(format!("Ещё уведомлений в очереди: {}", queue_extra))
+                            RichText::new(i18n::fmt_queue_more(lang, queue_extra))
                                 .size(11.5)
                                 .color(palette.text_muted),
                         );
@@ -2829,10 +2925,10 @@ impl MochiBreakState {
                     self.config.save();
                     self.hotkeys.reload(self.config.hotkeys.clone());
                     self.recording_hotkey = None;
-                    self.scheduler.set_toast(format!(
-                        "Назначено: {} -> {}",
-                        target_action.label(),
-                        binding.format_display()
+                    self.scheduler.set_toast(i18n::fmt_hotkey_bound(
+                        self.config.language,
+                        target_action.label(self.config.language),
+                        &binding.format_display(),
                     ));
                 }
                 CaptureResult::None => {}

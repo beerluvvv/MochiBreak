@@ -212,10 +212,13 @@ impl AudioEngine {
     }
 }
 
-pub fn pick_and_import_custom_sound() -> Result<Option<CustomSoundEntry>, String> {
+pub fn pick_and_import_custom_sound(
+    lang: crate::i18n::Language,
+) -> Result<Option<CustomSoundEntry>, String> {
+    let s = crate::i18n::t(lang);
     let picked = rfd::FileDialog::new()
-        .set_title("Выберите приятный звук уведомления")
-        .add_filter("Аудиофайлы", &["wav", "mp3", "ogg", "flac"])
+        .set_title(s.audio_dialog_title)
+        .add_filter(s.audio_dialog_filter, &["wav", "mp3", "ogg", "flac"])
         .pick_file();
 
     let Some(src_path) = picked else {
@@ -223,14 +226,14 @@ pub fn pick_and_import_custom_sound() -> Result<Option<CustomSoundEntry>, String
     };
 
     // Validate decodability before saving
-    let file = File::open(&src_path).map_err(|e| format!("Не удалось открыть файл: {e}"))?;
+    let file = File::open(&src_path).map_err(|e| format!("{}: {e}", s.audio_err_open))?;
     Decoder::new(BufReader::new(file))
-        .map_err(|e| format!("Формат аудио не поддерживается или файл повреждён: {e}"))?;
+        .map_err(|e| format!("{}: {e}", s.audio_err_decode))?;
 
     let display_name = src_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("Мой звук")
+        .unwrap_or(s.audio_default_name)
         .to_string();
 
     let ext = src_path
@@ -240,10 +243,10 @@ pub fn pick_and_import_custom_sound() -> Result<Option<CustomSoundEntry>, String
 
     let id = Uuid::new_v4().to_string();
     let sounds_dir = AppConfig::sounds_dir();
-    fs::create_dir_all(&sounds_dir).map_err(|e| format!("Ошибка создания папки звуков: {e}"))?;
+    fs::create_dir_all(&sounds_dir).map_err(|e| format!("{}: {e}", s.audio_err_mkdir))?;
     let dest_path = sounds_dir.join(format!("{}.{}", id, ext));
 
-    fs::copy(&src_path, &dest_path).map_err(|e| format!("Не удалось скопировать звук: {e}"))?;
+    fs::copy(&src_path, &dest_path).map_err(|e| format!("{}: {e}", s.audio_err_copy))?;
 
     Ok(Some(CustomSoundEntry {
         id,
