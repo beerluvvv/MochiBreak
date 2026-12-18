@@ -4,7 +4,7 @@
 
 # MochiBreak
 
-<h3>Cozy desktop stretch &amp; break reminder in pure Rust with a pixel-art wizard cat</h3>
+<h3>Desktop stretch &amp; break </h3>
 
 <p>
 <strong>stretch cycle</strong> · <strong>custom reminders</strong> · <strong>native popup</strong> ·
